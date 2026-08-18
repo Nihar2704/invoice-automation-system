@@ -1,5 +1,5 @@
 {
-    "overall_accuracy": 0.98,
+    "overall_accuracy": 0.9912663755458515,
     "best_params": {
         "clf__C": 10.0
     },
@@ -8,72 +8,72 @@
             "precision": 1.0,
             "recall": 1.0,
             "f1-score": 1.0,
-            "support": 12.0
+            "support": 39.0
         },
         "GSTIN": {
             "precision": 1.0,
             "recall": 1.0,
             "f1-score": 1.0,
-            "support": 10.0
+            "support": 75.0
         },
         "INVOICE_DATE": {
+            "precision": 0.9827586206896551,
+            "recall": 1.0,
+            "f1-score": 0.991304347826087,
+            "support": 57.0
+        },
+        "INVOICE_ID": {
             "precision": 1.0,
             "recall": 1.0,
             "f1-score": 1.0,
-            "support": 12.0
-        },
-        "INVOICE_ID": {
-            "precision": 0.9285714285714286,
-            "recall": 1.0,
-            "f1-score": 0.9629629629629629,
-            "support": 13.0
+            "support": 86.0
         },
         "OTHER": {
             "precision": 1.0,
-            "recall": 0.8666666666666667,
-            "f1-score": 0.9285714285714286,
-            "support": 15.0
+            "recall": 0.8333333333333334,
+            "f1-score": 0.9090909090909091,
+            "support": 24.0
         },
         "TAX_AMOUNT": {
-            "precision": 1.0,
+            "precision": 0.9852941176470589,
             "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 12.0
+            "f1-score": 0.9925925925925926,
+            "support": 67.0
         },
         "TOTAL_AMOUNT": {
-            "precision": 1.0,
+            "precision": 0.9861111111111112,
             "recall": 1.0,
-            "f1-score": 1.0,
-            "support": 14.0
+            "f1-score": 0.993006993006993,
+            "support": 71.0
         },
         "VENDOR_NAME": {
-            "precision": 0.9230769230769231,
+            "precision": 0.975,
             "recall": 1.0,
-            "f1-score": 0.96,
-            "support": 12.0
+            "f1-score": 0.9873417721518988,
+            "support": 39.0
         },
-        "accuracy": 0.98,
+        "accuracy": 0.9912663755458515,
         "macro avg": {
-            "precision": 0.981456043956044,
-            "recall": 0.9833333333333334,
-            "f1-score": 0.981441798941799,
-            "support": 100.0
+            "precision": 0.9911454811809781,
+            "recall": 0.9791666666666667,
+            "f1-score": 0.98416707683356,
+            "support": 458.0
         },
         "weighted avg": {
-            "precision": 0.9814835164835165,
-            "recall": 0.98,
-            "f1-score": 0.9796708994708995,
-            "support": 100.0
+            "precision": 0.9914210396300266,
+            "recall": 0.9912663755458515,
+            "f1-score": 0.990908425688631,
+            "support": 458.0
         }
     },
     "class_distribution": {
-        "OTHER": 75,
-        "TOTAL_AMOUNT": 70,
-        "INVOICE_ID": 65,
-        "VENDOR_NAME": 60,
-        "DUE_DATE": 60,
-        "TAX_AMOUNT": 60,
-        "INVOICE_DATE": 60,
-        "GSTIN": 50
+        "INVOICE_ID": 427,
+        "GSTIN": 375,
+        "TOTAL_AMOUNT": 352,
+        "TAX_AMOUNT": 335,
+        "INVOICE_DATE": 286,
+        "DUE_DATE": 196,
+        "VENDOR_NAME": 194,
+        "OTHER": 121
     }
 }

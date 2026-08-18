@@ -36,20 +36,21 @@ def load_and_preprocess_data(filepath: str):
     df['cleaned_text'] = df['text'].apply(clean_text)
     
     # Filter out empty texts after cleaning
-    df = df[df['cleaned_text'].str.strip() != ""]
+    df = df[df['cleaned_text'].str.strip() != ""].reset_index(drop=True)
     
     return df
 
 def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_save_path: str, plot_save_path: str):
     """
-    Optimized training and evaluation pipeline with FeatureUnion and Grid Search.
+    Optimized training and evaluation pipeline with FeatureUnion (word 1-3 ngrams + char_wb 2-5 ngrams)
+    and Grid Search hyperparameter tuning.
     """
     print("Loading and preprocessing data...")
     df = load_and_preprocess_data(data_path)
     
     print(f"Dataset summary: {len(df)} total rows.")
     
-    # Split features and target
+    # Split features and target label
     X = df['cleaned_text']
     y = df['label']
     
@@ -60,19 +61,21 @@ def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_s
     
     print(f"Training on {len(X_train)} samples, testing on {len(X_test)} samples.")
     
-    # Define Feature Union for Word and Character N-grams
+    # Define Feature Union for Word (1-3 ngrams) and Character (2-5 char_wb ngrams)
     features = FeatureUnion([
         ('word_tfidf', TfidfVectorizer(
             analyzer='word',
             lowercase=True,
-            ngram_range=(1, 2),
-            max_features=3000
+            ngram_range=(1, 3),
+            max_features=5000,
+            sublinear_tf=True
         )),
         ('char_tfidf', TfidfVectorizer(
             analyzer='char_wb',
             lowercase=True,
-            ngram_range=(3, 5),
-            max_features=3000
+            ngram_range=(2, 5),
+            max_features=5000,
+            sublinear_tf=True
         ))
     ])
     
@@ -88,7 +91,7 @@ def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_s
     
     # Define parameter grid for GridSearchCV
     param_grid = {
-        'clf__C': [0.1, 1.0, 10.0, 100.0]
+        'clf__C': [0.1, 1.0, 10.0, 50.0]
     }
     
     print("Running Grid Search to find optimal hyperparameters...")
@@ -96,7 +99,7 @@ def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_s
         pipeline,
         param_grid=param_grid,
         cv=5,
-        scoring='f1_macro',
+        scoring='accuracy',
         n_jobs=-1
     )
     
@@ -113,7 +116,7 @@ def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_s
     report_dict = classification_report(y_test, y_pred, output_dict=True)
     report_text = classification_report(y_test, y_pred)
     
-    print("\nOptimized Model Evaluation Results:")
+    print("\nModel Evaluation Results:")
     print("-" * 50)
     print(report_text)
     print("-" * 50)
@@ -143,7 +146,7 @@ def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_s
     
     plt.figure(figsize=(10, 8))
     sns.heatmap(cm, annot=True, fmt='d', xticklabels=labels, yticklabels=labels, cmap='Blues')
-    plt.title('Optimized Invoice Line Classifier Confusion Matrix')
+    plt.title('Invoice Line Classifier Confusion Matrix')
     plt.ylabel('Actual Label')
     plt.xlabel('Predicted Label')
     plt.tight_layout()
@@ -155,9 +158,12 @@ def train_and_evaluate_optimized(data_path: str, model_save_path: str, metrics_s
 
 if __name__ == "__main__":
     base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    data_path = os.path.join(base_dir, "data", "labelled_lines.csv")
+    aug_path = os.path.join(base_dir, "data", "labelled_lines_augmented.csv")
+    orig_path = os.path.join(base_dir, "data", "labelled_lines.csv")
+    data_path = aug_path if os.path.exists(aug_path) else orig_path
+
     model_save_path = os.path.join(base_dir, "models", "invoice_line_classifier.joblib")
     metrics_save_path = os.path.join(base_dir, "reports", "model_metrics.json")
     plot_save_path = os.path.join(base_dir, "reports", "confusion_matrix.png")
-    
+
     train_and_evaluate_optimized(data_path, model_save_path, metrics_save_path, plot_save_path)

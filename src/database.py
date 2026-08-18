@@ -8,6 +8,15 @@ DEFAULT_DB_PATH = os.path.join(
     "data", "processed", "invoices.db"
 )
 
+def to_float(val, default=None):
+    """Safely converts string or numerical inputs to float or default."""
+    if val is None or val == "":
+        return default
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return default
+
 def get_connection(db_path=DEFAULT_DB_PATH):
     """
     Establishes connection to the SQLite database and creates parent directories if needed.
@@ -78,7 +87,8 @@ def save_invoice(result_dict: dict, duplicate_flag: bool, db_path=DEFAULT_DB_PAT
             "raw_value": val["raw_value"],
             "canonical_value": val["canonical_value"],
             "confidence": val["confidence"],
-            "status": val["status"]
+            "status": val["status"],
+            "bbox_ratio": val.get("bbox_ratio")
         }
         
     metadata_json = json.dumps(metadata)
@@ -98,12 +108,12 @@ def save_invoice(result_dict: dict, duplicate_flag: bool, db_path=DEFAULT_DB_PAT
         vals.get("canonical_vendor_id"),
         vals.get("invoice_date"),
         vals.get("due_date"),
-        vals.get("total_amount"),
-        vals.get("tax_amount"),
+        to_float(vals.get("total_amount")),
+        to_float(vals.get("tax_amount")),
         vals.get("currency", "INR"),
         vals.get("gstin"),
         1 if duplicate_flag else 0,
-        conf,
+        to_float(conf, 0.0),
         metadata_json,
         created_at
     ))
@@ -140,8 +150,8 @@ def update_invoice(record_id: int, updated_fields: dict, status: str = "Verified
         updated_fields.get("canonical_vendor_id"),
         updated_fields.get("invoice_date"),
         updated_fields.get("due_date"),
-        updated_fields.get("total_amount"),
-        updated_fields.get("tax_amount"),
+        to_float(updated_fields.get("total_amount")),
+        to_float(updated_fields.get("tax_amount")),
         updated_fields.get("currency"),
         updated_fields.get("gstin"),
         status,
@@ -154,12 +164,22 @@ def update_invoice(record_id: int, updated_fields: dict, status: str = "Verified
 def get_all_invoices(db_path=DEFAULT_DB_PATH) -> list:
     """
     Retrieves all invoice records sorted by creation time (descending).
+    Ensures total_amount, tax_amount, and average_confidence are parsed as float.
     """
     init_db(db_path)
     conn = get_connection(db_path)
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM invoices ORDER BY id DESC")
-    rows = [dict(row) for row in cursor.fetchall()]
+    rows = []
+    for row in cursor.fetchall():
+        d = dict(row)
+        if d.get("total_amount") is not None:
+            d["total_amount"] = to_float(d["total_amount"], 0.0)
+        if d.get("tax_amount") is not None:
+            d["tax_amount"] = to_float(d["tax_amount"], 0.0)
+        if d.get("average_confidence") is not None:
+            d["average_confidence"] = to_float(d["average_confidence"], 0.0)
+        rows.append(d)
     conn.close()
     return rows
 
@@ -172,7 +192,16 @@ def get_invoice_by_id(record_id: int, db_path=DEFAULT_DB_PATH) -> dict:
     cursor.execute("SELECT * FROM invoices WHERE id = ?", (record_id,))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else None
+    if row:
+        d = dict(row)
+        if d.get("total_amount") is not None:
+            d["total_amount"] = to_float(d["total_amount"], 0.0)
+        if d.get("tax_amount") is not None:
+            d["tax_amount"] = to_float(d["tax_amount"], 0.0)
+        if d.get("average_confidence") is not None:
+            d["average_confidence"] = to_float(d["average_confidence"], 0.0)
+        return d
+    return None
 
 def delete_invoice(record_id: int, db_path=DEFAULT_DB_PATH):
     """

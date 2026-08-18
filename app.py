@@ -12,7 +12,7 @@ import sqlite3
 
 # Set up page configurations
 st.set_page_config(
-    page_title="InvoiceAI - Enterprise AP Platform",
+    page_title="InvoiceFlow - Enterprise AP Platform",
     page_icon="🧾",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -221,6 +221,93 @@ def st_html(html_str: str):
 def st_sidebar_html(html_str: str):
     cleaned = "\n".join(line.strip() for line in html_str.split("\n"))
     st.sidebar.markdown(cleaned, unsafe_allow_html=True)
+
+def safe_float(val, default=0.0):
+    """Safely parses float values for metrics and sum calculations."""
+    if val is None or val == "":
+        return default
+    try:
+        return float(val)
+    except (ValueError, TypeError):
+        return default
+
+# Helper function to render color-coded AI field bounding-box overlays over document image
+def draw_bounding_box_overlay(pil_img: Image.Image, field_metadata: dict) -> Image.Image:
+    """
+    Draws color-coded bounding boxes and label tags over extracted invoice fields on the PIL document image.
+    - Green (#10B981): Accepted (High Confidence >= 80%)
+    - Yellow (#F59E0B): Review Needed (Medium Confidence 60-79%)
+    - Red (#EF4444): Low Confidence (< 60%)
+    """
+    from PIL import ImageDraw, ImageFont
+    import io
+
+    if pil_img is None:
+        return None
+
+    annotated = pil_img.copy().convert("RGB")
+    draw = ImageDraw.Draw(annotated, "RGBA")
+    w, h = annotated.size
+
+    try:
+        font = ImageFont.truetype("arial.ttf", size=max(12, int(h * 0.018)))
+    except Exception:
+        font = ImageFont.load_default()
+
+    color_map = {
+        "Accepted": (16, 185, 129, 230),       # Green
+        "Review Needed": (245, 158, 11, 230),  # Yellow
+        "Low Confidence": (239, 68, 68, 230)   # Red
+    }
+
+    fill_map = {
+        "Accepted": (16, 185, 129, 35),
+        "Review Needed": (245, 158, 11, 40),
+        "Low Confidence": (239, 68, 68, 45)
+    }
+
+    if isinstance(field_metadata, dict):
+        for key, f_meta in field_metadata.items():
+            if not isinstance(f_meta, dict):
+                continue
+
+            bbox_r = f_meta.get("bbox_ratio")
+            if not bbox_r or len(bbox_r) != 4:
+                continue
+
+            x0_r, y0_r, x1_r, y1_r = bbox_r
+            x0, y0 = int(x0_r * w), int(y0_r * h)
+            x1, y1 = int(x1_r * w), int(y1_r * h)
+
+            if x1 <= x0: x1 = x0 + 60
+            if y1 <= y0: y1 = y0 + 18
+
+            status = f_meta.get("status", "Low Confidence")
+            conf = f_meta.get("confidence", 0.0)
+            outline_color = color_map.get(status, (239, 68, 68, 230))
+            fill_color = fill_map.get(status, (239, 68, 68, 45))
+
+            # Draw translucent fill & outline
+            draw.rectangle([x0, y0, x1, y1], fill=fill_color, outline=outline_color, width=3)
+
+            # Tag label text
+            tag_text = f" {key.replace('_', ' ').title()}: {status} ({conf:.0%}) "
+
+            try:
+                bbox_text = draw.textbbox((x0, y0), tag_text, font=font)
+                tw = bbox_text[2] - bbox_text[0]
+                th = bbox_text[3] - bbox_text[1]
+            except Exception:
+                tw, th = len(tag_text) * 7, 14
+
+            label_y0 = max(0, y0 - th - 6)
+            label_y1 = label_y0 + th + 4
+            label_x1 = x0 + tw + 6
+
+            draw.rectangle([x0, label_y0, label_x1, label_y1], fill=outline_color)
+            draw.text((x0 + 3, label_y0 + 2), tag_text, fill=(255, 255, 255, 255), font=font)
+
+    return annotated
 
 # Premium UI CSS Styling
 st_html("""
@@ -728,11 +815,11 @@ if st.session_state.current_page == "Dashboard":
     pending_count = sum(1 for i in invoices if i["status"] == "Pending Review")
     dup_count = sum(1 for i in invoices if i["duplicate_flag"] == 1)
     
-    valid_confs = [i["average_confidence"] for i in invoices if i["average_confidence"] > 0]
+    valid_confs = [safe_float(i["average_confidence"]) for i in invoices if safe_float(i["average_confidence"]) > 0]
     avg_conf = (sum(valid_confs) / len(valid_confs)) if valid_confs else 0.0
     
     # Sum invoice volumes
-    total_db_volume = sum(i["total_amount"] for i in invoices if i["total_amount"] is not None)
+    total_db_volume = sum(safe_float(i["total_amount"]) for i in invoices)
     total_volume_amount = total_db_volume
     
     # 6 KPI cards layout
@@ -859,9 +946,9 @@ if st.session_state.current_page == "Dashboard":
         else:
             conf_badge = f'<span class="status-pill-danger">{conf:.1%}</span>'
             
-        words = i["vendor_name"].split()
+        words = i["vendor_name"].split() if i["vendor_name"] else []
         initials = "".join([w[0] for w in words[:2]]).upper() if words else "IN"
-        
+        tot_val = safe_float(i["total_amount"])
         activity_rows += f"""
         <tr>
             <td>
@@ -871,7 +958,7 @@ if st.session_state.current_page == "Dashboard":
                 </div>
             </td>
             <td style="color:#6B7280; font-weight:500;">{i["created_at"][:10]}</td>
-            <td style="font-weight:700; color:#0F1222;">₹ {i["total_amount"]:,.2f}</td>
+            <td style="font-weight:700; color:#0F1222;">₹ {tot_val:,.2f}</td>
             <td>{conf_badge}</td>
             <td>{status_badge}</td>
         </tr>
@@ -1041,13 +1128,21 @@ elif st.session_state.current_page == "Extraction Result":
         
         vals = res["extracted_values"]
         meta = res["field_metadata"]
+        avg_metric = safe_float(res.get('average_confidence'))
+
+        # Display overall document confidence progress bar & status banner
+        conf_status_text = "🟢 High Reliability Document" if avg_metric >= 0.80 else "🟡 Review Recommended (Audit Fields Below)"
+        st.caption(f"**Overall Document Confidence**: {avg_metric:.1%} — {conf_status_text}")
+        st.progress(min(1.0, max(0.0, avg_metric)))
+        st_html("<br>")
         
         # Display metrics summarizing top details
         cols_summary = st.columns(4)
         cols_summary[0].metric("Invoice ID", vals.get("invoice_id") or "Not Found")
         cols_summary[1].metric("Vendor Name", vals.get("vendor_name") or "Not Found")
-        cols_summary[2].metric("Total Amount", f"₹ {vals.get('total_amount'):,.2f}" if vals.get('total_amount') else "Not Found")
-        cols_summary[3].metric("Average Confidence", f"{res['average_confidence']:.1%}")
+        tot_metric = safe_float(vals.get('total_amount'))
+        cols_summary[2].metric("Total Amount", f"₹ {tot_metric:,.2f}" if vals.get('total_amount') is not None and vals.get('total_amount') != "" else "Not Found")
+        cols_summary[3].metric("Average Confidence", f"{avg_metric:.1%}")
         
         st_html("<br>")
         
@@ -1066,7 +1161,7 @@ elif st.session_state.current_page == "Extraction Result":
         for label, key in fields_mapping:
             f_meta = meta.get(key, {})
             val = vals.get(key)
-            conf = f_meta.get("confidence", 0.0)
+            conf = safe_float(f_meta.get("confidence", 0.0))
             status = f_meta.get("status", "Low Confidence")
             
             badge_class = "badge-low"
@@ -1076,8 +1171,9 @@ elif st.session_state.current_page == "Extraction Result":
                 badge_class = "badge-review"
                 
             formatted_val = val
-            if key in ["total_amount", "tax_amount"] and val is not None:
-                formatted_val = f"INR {val:,.2f}"
+            if key in ["total_amount", "tax_amount"] and val is not None and val != "":
+                f_num = safe_float(val)
+                formatted_val = f"INR {f_num:,.2f}"
                 
             table_rows += f"""
             <tr>
@@ -1146,6 +1242,16 @@ elif st.session_state.current_page == "Human Verification":
         record = get_invoice_by_id(selected_record_id)
         
         if record:
+            rec_conf = safe_float(record.get("average_confidence"))
+            conf_chip_class = "status-pill-success" if rec_conf >= 0.80 else ("status-pill-warning" if rec_conf >= 0.60 else "status-pill-danger")
+            st_html(f"""<div style="display:flex; justify-content:space-between; align-items:center; background-color:#FFFFFF; padding:0.75rem 1.25rem; border-radius:12px; border:1px solid #E5E7EB; margin-bottom:1.5rem;">
+                <span style="font-weight:700; font-size:0.85rem; color:#4B5563;">Overall Document Confidence:</span>
+                <div>
+                    <span class="{conf_chip_class}">{rec_conf:.1%} OCR Confidence</span>
+                    <span style="font-size:0.8rem; color:#6B7280; margin-left:0.5rem;">{'🟢 High Reliability' if rec_conf >= 0.80 else '🟡 Human Audit Recommended'}</span>
+                </div>
+            </div>""")
+            
             # Alert duplicate block
             if record["duplicate_flag"] == 1:
                 st_html("""<div style="background-color:#FEF3C7; color:#92400E; padding:0.9rem 1.25rem; border-radius:8px; border-left:4px solid #F59E0B; margin-bottom:1.5rem; font-size:0.85rem; font-weight:600; display:flex; justify-content:space-between; align-items:center;">
@@ -1161,7 +1267,9 @@ elif st.session_state.current_page == "Human Verification":
             
             with col_left:
                 st.markdown("### Document Preview")
-                
+                show_overlays = st.checkbox("🎯 Show AI Field Overlays", value=True, help="Toggle bounding box highlights over detected fields")
+
+                tot_paper = safe_float(record['total_amount'])
                 # Reconstruct fallback layout
                 mock_invoice_paper = f"""======================================================
                INVOICE SPECIMEN VIEW
@@ -1173,25 +1281,38 @@ Vendor:   {record['vendor_name']}
 ID:       {record['invoice_id']}
 Date:     {record['invoice_date']}
 Due:      {record['due_date']}
-Total:    ₹ {record['total_amount']}
+Total:    ₹ {tot_paper:,.2f}
 ------------------------------------------------------
 ======================================================
 """
-                
+
                 save_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "raw_invoices")
                 file_path = os.path.join(save_dir, f"{record['id']}_{record['file_name']}")
-                
+
+                pil_document_img = None
                 if os.path.exists(file_path) and record['file_name'].lower().endswith('.pdf'):
                     try:
                         doc = fitz.open(file_path)
                         page = doc[0]
-                        pix = page.get_pixmap(dpi=130)
+                        pix = page.get_pixmap(dpi=150)
                         img_data = pix.tobytes("png")
-                        st.image(img_data, use_container_width=True)
-                    except Exception:
-                        st_html(f'<div class="invoice-paper-preview">{mock_invoice_paper}</div>')
+                        pil_document_img = Image.open(io.BytesIO(img_data))
+                    except Exception as ex:
+                        print(f"PDF rendering error: {ex}")
+                        pil_document_img = None
                 elif os.path.exists(file_path) and record['file_name'].lower().endswith(('.png', '.jpg', '.jpeg')):
-                    st.image(file_path, use_container_width=True)
+                    try:
+                        pil_document_img = Image.open(file_path)
+                    except Exception as ex:
+                        print(f"Image rendering error: {ex}")
+                        pil_document_img = None
+
+                if pil_document_img is not None:
+                    if show_overlays:
+                        annotated_img = draw_bounding_box_overlay(pil_document_img, meta)
+                        st.image(annotated_img, use_container_width=True)
+                    else:
+                        st.image(pil_document_img, use_container_width=True)
                 else:
                     st_html(f'<div class="invoice-paper-preview">{mock_invoice_paper}</div>')
                     
